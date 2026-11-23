@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { fetchProperties, PropertyDetails } from '@/lib/tenantApi';
 import { getCurrentUser, logout } from '@/lib/authApi';
+import { confirmAction } from '@/lib/confirmDialog';
+import { showToast } from '@/components/Toast';
 import {
   Building2,
   Search,
@@ -21,7 +23,10 @@ import {
   AlertCircle,
   Star,
   User,
-  Settings
+  Settings,
+  Navigation,
+  Crosshair,
+  X
 } from 'lucide-react';
 import { UserProfile } from '@/lib/userApi';
 
@@ -35,8 +40,24 @@ export default function PropertiesDiscoveryPage() {
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState('');
   const [sortBy, setSortBy] = useState<'submittedDate' | 'price_asc' | 'price_desc'>('submittedDate');
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState(10);
+  const [locating, setLocating] = useState(false);
 
   const [user, setUser] = useState<UserProfile | null>(null);
+
+  const handleLogout = async () => {
+    const confirmed = await confirmAction({
+      title: 'Sign Out?',
+      text: 'Are you sure you want to log out of your RentHome account?',
+      confirmText: 'Yes, Sign Out',
+      cancelText: 'Cancel',
+      isDanger: true,
+    });
+    if (confirmed) {
+      logout();
+    }
+  };
 
   useEffect(() => {
     const cur = getCurrentUser();
@@ -63,10 +84,15 @@ export default function PropertiesDiscoveryPage() {
     setLoading(true);
     setError(null);
     try {
+      const areaText = keyword.trim() || undefined;
       const data = await fetchProperties({
-        keyword: keyword.trim() || undefined,
+        query: areaText,
+        area: areaText,
         category: category || undefined,
         sortBy,
+        lat: userLocation?.lat,
+        lng: userLocation?.lng,
+        radiusKm: userLocation ? radiusKm : undefined,
       });
       setProperties(data);
     } catch (err: any) {
@@ -78,7 +104,31 @@ export default function PropertiesDiscoveryPage() {
 
   useEffect(() => {
     loadProperties();
-  }, [category, sortBy]);
+  }, [category, sortBy, radiusKm, userLocation]);
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation is not available in this browser. Search by area instead.', 'warning');
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({
+          lat: Number(position.coords.latitude.toFixed(6)),
+          lng: Number(position.coords.longitude.toFixed(6)),
+        });
+        setLocating(false);
+        showToast(`Showing rentals within ${radiusKm} km of your location.`, 'success');
+      },
+      () => {
+        setLocating(false);
+        showToast('Unable to access your location. You can still search by area.', 'warning');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,7 +178,7 @@ export default function PropertiesDiscoveryPage() {
                 </Link>
 
                 <button
-                  onClick={logout}
+                  onClick={handleLogout}
                   className="p-2 rounded-xl bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 transition-colors cursor-pointer"
                   title="Sign Out"
                 >
@@ -163,24 +213,65 @@ export default function PropertiesDiscoveryPage() {
           </p>
 
           {/* Search Form */}
-          <form onSubmit={handleSearchSubmit} className="pt-4 max-w-2xl mx-auto flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="Search by city, neighborhood, or building name..."
-                className="w-full pl-10 pr-4 py-3 bg-white text-slate-900 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400 shadow-lg"
-              />
+          <form onSubmit={handleSearchSubmit} className="pt-4 max-w-2xl mx-auto space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="Search by area, city, address, or property name..."
+                  className="w-full pl-10 pr-4 py-3 bg-white text-slate-900 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400 shadow-lg"
+                />
+              </div>
+              <button
+                type="submit"
+                className="py-3 px-6 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] font-bold text-sm text-white rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>Search</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="submit"
-              className="py-3 px-6 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] font-bold text-sm text-white rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>Search</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 text-slate-200">
+              <div className="flex items-center gap-2 bg-white/10 border border-white/15 rounded-xl px-3 py-2">
+                <span className="text-[11px] font-semibold text-indigo-100 whitespace-nowrap">Within</span>
+                <select
+                  value={radiusKm}
+                  onChange={(e) => setRadiusKm(Number(e.target.value))}
+                  className="bg-transparent text-xs font-bold text-white outline-none cursor-pointer"
+                  aria-label="Search radius in kilometers"
+                >
+                  <option value={5} className="text-slate-900">5 km</option>
+                  <option value={10} className="text-slate-900">10 km</option>
+                  <option value={25} className="text-slate-900">25 km</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleUseMyLocation}
+                disabled={locating}
+                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+              >
+                {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
+                {locating ? 'Locating...' : 'Use My Location'}
+              </button>
+              {userLocation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserLocation(null);
+                    showToast('Nearby search turned off.', 'info');
+                  }}
+                  className="py-2 px-3 rounded-xl bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  Nearby active
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </form>
         </div>
       </section>
@@ -263,6 +354,8 @@ export default function PropertiesDiscoveryPage() {
                 setKeyword('');
                 setCategory('');
                 setSortBy('submittedDate');
+                setUserLocation(null);
+                setRadiusKm(10);
               }}
               className="px-4 py-2 bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl hover:bg-slate-300 transition-colors"
             >
@@ -332,6 +425,13 @@ export default function PropertiesDiscoveryPage() {
                       <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                       <span>{prop.address ? `${prop.address}, ${prop.city}` : prop.location}</span>
                     </p>
+
+                    {prop.distanceKm !== undefined && prop.distanceKm !== null && (
+                      <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold border border-indigo-100">
+                        <Navigation className="w-3 h-3" />
+                        {prop.distanceKm.toFixed(1)} km away
+                      </span>
+                    )}
                   </div>
 
                   {/* Specs footer */}

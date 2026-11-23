@@ -14,6 +14,8 @@ export interface PropertyDetails {
   amenities: string[];
   latitude?: number;
   longitude?: number;
+  /** Present when the listing was returned by a lat/lng radius search. */
+  distanceKm?: number;
   imageUrl?: string;
   imageUrls?: string[];
   ownerEmail?: string;
@@ -73,11 +75,20 @@ export interface UserProfile {
 }
 
 export interface PropertyFilterParams {
+  /** General area/name/address/city text search (alias supported by the API). */
+  query?: string;
+  /** Area alias supported by the API. */
+  area?: string;
+  /** City alias supported by the API. */
+  city?: string;
   keyword?: string;
   location?: string;
   category?: string;
   minPrice?: number;
   maxPrice?: number;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
   sortBy?: 'price_asc' | 'price_desc' | 'submittedDate';
   page?: number;
   size?: number;

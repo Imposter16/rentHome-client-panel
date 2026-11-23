@@ -10,6 +10,10 @@ import {
   UserProfile,
 } from '@/lib/userApi';
 import { getCurrentUser, logout } from '@/lib/authApi';
+import { fetchUserBookings, cancelBookingInquiry, BookingInquiryResponse } from '@/lib/tenantApi';
+import { fetchTenantLeases, type LeaseAgreement } from '@/lib/leaseApi';
+import { confirmAction } from '@/lib/confirmDialog';
+import { showToast } from '@/components/Toast';
 import {
   User,
   Mail,
@@ -36,14 +40,111 @@ import {
   ExternalLink,
   ChevronRight,
   Award,
+  CalendarCheck,
+  Calendar,
+  FileText,
+  XCircle,
+  Trash2
 } from 'lucide-react';
 import RoleGuard from '@/components/RoleGuard';
+
+function leaseStatusClasses(status: LeaseAgreement['status'] | string): string {
+  switch (status) {
+    case 'ACTIVE':
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    case 'EXPIRING_SOON':
+      return 'bg-amber-50 text-amber-800 border-amber-200';
+    case 'EXPIRED':
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+    case 'TERMINATED':
+      return 'bg-rose-50 text-rose-800 border-rose-200';
+    default:
+      return 'bg-sky-50 text-sky-800 border-sky-200';
+  }
+}
 
 function ProfileInner() {
   const router = useRouter();
 
-  // Active Tab: 'details' | 'security' | 'overview'
-  const [activeTab, setActiveTab] = useState<'details' | 'security' | 'overview'>('details');
+  // Active Tab: 'details' | 'bookings' | 'leases' | 'security' | 'overview'
+  const [activeTab, setActiveTab] = useState<'details' | 'bookings' | 'leases' | 'security' | 'overview'>('details');
+
+  // Bookings state for Tenant
+  const [bookings, setBookings] = useState<BookingInquiryResponse[]>([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [cancellingBookingId, setCancellingBookingId] = useState<number | null>(null);
+
+  // Lease state for Tenant
+  const [leases, setLeases] = useState<LeaseAgreement[]>([]);
+  const [loadingLeases, setLoadingLeases] = useState(false);
+
+  const loadBookings = async () => {
+    try {
+      setLoadingBookings(true);
+      const data = await fetchUserBookings();
+      setBookings(data || []);
+    } catch (err: any) {
+      console.error('Failed to load user bookings:', err);
+    } finally {
+      setLoadingBookings(false);
+    }
+  };
+
+  const loadLeases = async () => {
+    try {
+      setLoadingLeases(true);
+      const data = await fetchTenantLeases();
+      setLeases(data || []);
+    } catch (err: any) {
+      console.error('Failed to load leases:', err);
+    } finally {
+      setLoadingLeases(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'bookings') {
+      loadBookings();
+    }
+    if (activeTab === 'leases') {
+      loadLeases();
+    }
+  }, [activeTab]);
+
+  const handleCancelBooking = async (bookingId: number) => {
+    const confirmed = await confirmAction({
+      title: 'Cancel Booking Inquiry?',
+      text: 'This will withdraw your rental application for this property.',
+      confirmText: 'Yes, Cancel Application',
+      cancelText: 'Keep Application',
+      isDanger: true,
+    });
+    if (!confirmed) return;
+
+    try {
+      setCancellingBookingId(bookingId);
+      await cancelBookingInquiry(bookingId);
+      showToast('Booking inquiry cancelled successfully.', 'success');
+      loadBookings();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to cancel booking inquiry.', 'error');
+    } finally {
+      setCancellingBookingId(null);
+    }
+  };
+
+  const handleLogout = async () => {
+    const confirmed = await confirmAction({
+      title: 'Sign Out?',
+      text: 'Are you sure you want to log out of your RentHome account?',
+      confirmText: 'Yes, Sign Out',
+      cancelText: 'Cancel',
+      isDanger: true,
+    });
+    if (confirmed) {
+      logout();
+    }
+  };
 
   // Loading & State
   const [loading, setLoading] = useState(true);
@@ -287,7 +388,7 @@ function ProfileInner() {
             </Link>
 
             <button
-              onClick={logout}
+              onClick={handleLogout}
               className="p-2 rounded-xl bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 transition-colors cursor-pointer"
               title="Sign Out"
             >
@@ -403,6 +504,48 @@ function ProfileInner() {
             <User className="w-4 h-4" />
             <span>Personal Details</span>
           </button>
+
+          {!isLandlord && (
+            <button
+              onClick={() => setActiveTab('bookings')}
+              className={`flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === 'bookings'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <CalendarCheck className="w-4 h-4" />
+              <span>My Applications</span>
+              {bookings.length > 0 && (
+                <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                  activeTab === 'bookings' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+                }`}>
+                  {bookings.length}
+                </span>
+              )}
+            </button>
+          )}
+
+          {profile?.userType === 'TENANT' && (
+            <button
+              onClick={() => setActiveTab('leases')}
+              className={`flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === 'leases'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>My Leases</span>
+              {leases.length > 0 && (
+                <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                  activeTab === 'leases' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+                }`}>
+                  {leases.length}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('security')}
@@ -691,6 +834,234 @@ function ProfileInner() {
           </div>
         )}
 
+        {/* TAB: My Applications / Booking Inquiries */}
+        {activeTab === 'bookings' && (
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6 animate-fade-in">
+            <div className="border-b border-slate-100 pb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold font-display text-slate-900">My Rental Applications</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Track the status of your submitted booking inquiries and in-person tour appointments.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadBookings}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {loadingBookings ? (
+              <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+                <span className="text-xs font-medium">Loading your applications...</span>
+              </div>
+            ) : bookings.length === 0 ? (
+              <div className="py-12 text-center text-slate-500 space-y-3">
+                <CalendarCheck className="w-10 h-10 text-slate-300 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700">No applications submitted yet.</p>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  When you submit booking inquiries for properties, they will appear here with real-time status updates from landlords.
+                </p>
+                <Link
+                  href="/properties"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>Browse Properties</span>
+                </Link>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {bookings.map((b) => {
+                  const propertyName = b.property?.name || b.propertyName || 'Property Listing';
+                  const visitSlot = b.preferredVisitSlot || 'Not specified';
+                  const isCancelling = cancellingBookingId === b.id;
+                  const canCancel = b.status !== 'CANCELLED' && b.status !== 'REJECTED';
+
+                  return (
+                    <div key={b.id} className="py-4.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm text-slate-900">{propertyName}</span>
+                          <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                            b.status === 'APPROVED'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : b.status === 'CANCELLED' || b.status === 'REJECTED'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : b.status === 'VISIT_SCHEDULED'
+                              ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {b.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                          {b.property?.city && <span>City: {b.property.city}</span>}
+                          <span>Move-in: {b.preferredMoveInDate}</span>
+                          <span>Tour Slot: <strong className="text-slate-800 font-semibold">{visitSlot}</strong></span>
+                        </div>
+
+                        {b.remarks && (
+                          <p className="text-xs text-slate-500 italic bg-slate-50 p-2 rounded-lg border border-slate-100">
+                            Landlord Note: {b.remarks}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                        {b.property?.id && (
+                          <Link
+                            href={`/properties/${b.property.id}`}
+                            className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors text-xs font-semibold flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Listing</span>
+                          </Link>
+                        )}
+
+                        {canCancel && (
+                          <button
+                            type="button"
+                            disabled={isCancelling}
+                            onClick={() => handleCancelBooking(b.id)}
+                            className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Cancel Application</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: My Leases (Tenant) */}
+        {activeTab === 'leases' && profile?.userType === 'TENANT' && (
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6 animate-fade-in">
+            <div className="border-b border-slate-100 pb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold font-display text-slate-900">My Leases</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Your active and past lease agreements, rent schedule, and signed PDF documents.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadLeases}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {loadingLeases ? (
+              <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+                <span className="text-xs font-medium">Loading your leases...</span>
+              </div>
+            ) : leases.length === 0 ? (
+              <div className="py-12 text-center text-slate-500 space-y-3">
+                <FileText className="w-10 h-10 text-slate-300 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700">No lease agreements yet.</p>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  Once your landlord converts an approved application into a lease, it will appear here with its PDF agreement.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {leases.map((lease) => (
+                  <div key={lease.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-5 space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm font-display text-slate-900 truncate">
+                          {lease.propertyTitle}
+                        </p>
+                        {lease.propertyAddress && (
+                          <p className="text-[11px] text-slate-500 truncate">{lease.propertyAddress}</p>
+                        )}
+                      </div>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border whitespace-nowrap ${leaseStatusClasses(lease.status)}`}>
+                        {lease.status.replace('_', ' ')}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div className="rounded-xl bg-white border border-slate-200/70 p-2.5">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Monthly Rent</p>
+                        <p className="text-sm font-bold font-display text-slate-900 mt-0.5">
+                          ₹{Number(lease.monthlyRent).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white border border-slate-200/70 p-2.5">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Security Deposit</p>
+                        <p className="text-sm font-bold font-display text-slate-900 mt-0.5">
+                          {lease.securityDeposit != null ? `₹${Number(lease.securityDeposit).toLocaleString()}` : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-2.5">
+                        <p className="text-[10px] uppercase tracking-wider text-indigo-400 font-bold">Next Payment Due</p>
+                        <p className="text-sm font-bold font-display text-indigo-700 mt-0.5">
+                          {lease.nextPaymentDueDate || '—'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 text-[11px] text-slate-600">
+                      <p className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>
+                          Lease Term: <strong className="font-semibold text-slate-800">{lease.startDate} → {lease.endDate}</strong>
+                        </span>
+                      </p>
+                      {lease.rentDueDay != null && (
+                        <p className="flex items-center gap-1.5">
+                          <CalendarCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Rent due on day {lease.rentDueDay} each month</span>
+                        </p>
+                      )}
+                      <p className="flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Landlord: {lease.landlordName} ({lease.landlordEmail})</span>
+                      </p>
+                      {lease.notes && <p className="italic text-slate-500">“{lease.notes}”</p>}
+                    </div>
+
+                    <div className="pt-1">
+                      {lease.leaseDocumentUrl ? (
+                        <a
+                          href={lease.leaseDocumentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>View / Download Signed PDF</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-500 text-xs font-medium">
+                          <FileText className="w-3.5 h-3.5" />
+                          PDF agreement not uploaded yet
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* TAB B: Security & Password */}
         {activeTab === 'security' && (
           <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6 animate-fade-in">
@@ -923,7 +1294,7 @@ function ProfileInner() {
 
                 <button
                   type="button"
-                  onClick={logout}
+                  onClick={handleLogout}
                   className="p-4 rounded-2xl bg-slate-50 hover:bg-red-50/60 border border-slate-200/70 hover:border-red-200 transition-all flex items-center justify-between group text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3">

@@ -2,6 +2,7 @@
 
 import React, { useRef, useState, useEffect } from 'react';
 import { UploadCloud, X, Star, AlertCircle, CheckCircle2, Image as ImageIcon, Plus } from 'lucide-react';
+import { confirmAction } from '@/lib/confirmDialog';
 
 export interface ImageItem {
   id: string;
@@ -139,10 +140,23 @@ export default function ImageUploader({
     }
   };
 
-  const handleRemove = (idToRemove: string) => {
+  const handleRemove = async (idToRemove: string) => {
     setLocalError(null);
     const itemToRemove = images.find((img) => img.id === idToRemove);
-    if (itemToRemove && itemToRemove.url.startsWith('blob:')) {
+    if (!itemToRemove) return;
+
+    if (itemToRemove.isExisting) {
+      const confirmed = await confirmAction({
+        title: 'Remove Image?',
+        text: 'This will remove this image from the property listing.',
+        confirmText: 'Yes, Remove',
+        cancelText: 'Cancel',
+        isDanger: true
+      });
+      if (!confirmed) return;
+    }
+
+    if (itemToRemove.url.startsWith('blob:')) {
       try {
         URL.revokeObjectURL(itemToRemove.url);
         createdUrlsRef.current.delete(itemToRemove.url);

@@ -14,7 +14,8 @@ import {
   PropertyRatingSummary,
   PropertyReview
 } from '@/lib/tenantApi';
-import { getCurrentUser } from '@/lib/authApi';
+import { getCurrentUser, logout } from '@/lib/authApi';
+import { confirmAction } from '@/lib/confirmDialog';
 import { toast, showToast } from '@/components/Toast';
 import {
   ArrowLeft,
@@ -45,7 +46,8 @@ import {
   Loader2,
   Check,
   MessageSquare,
-  User
+  User,
+  LogOut
 } from 'lucide-react';
 
 export interface DynamicTourSlot {
@@ -143,6 +145,19 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
   const isOwnerOrLandlord = isLandlord || (currentUser?.email && property?.ownerEmail && currentUser.email.toLowerCase() === property.ownerEmail.toLowerCase());
   const backDestination = isLandlord ? '/landlord/dashboard' : '/properties';
   const backLabel = isLandlord ? 'Back to Landlord Dashboard' : 'Back to Property Discovery';
+
+  const handleLogout = async () => {
+    const confirmed = await confirmAction({
+      title: 'Sign Out?',
+      text: 'Are you sure you want to log out of your RentHome account?',
+      confirmText: 'Yes, Sign Out',
+      cancelText: 'Cancel',
+      isDanger: true,
+    });
+    if (confirmed) {
+      logout();
+    }
+  };
 
   // User Profile for Pre-fill
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -438,6 +453,17 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
             >
               <User className="w-4 h-4" />
             </Link>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="p-2 rounded-full border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition-colors cursor-pointer"
+                title="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -1143,15 +1169,15 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
                       <span className="text-[10px] text-indigo-600 font-semibold">6 PM IST Rule</span>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1">
-                      {tourDays.slice(0, 4).map((td, idx) => (
+                    <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
+                      {tourDays.map((td, idx) => (
                         <button
                           key={td.dateStr}
                           type="button"
                           onClick={() => setSelectedDayIndex(idx)}
                           className={`py-1.5 px-1 rounded-lg text-xs font-medium text-center transition-all cursor-pointer ${
                             selectedDayIndex === idx
-                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              ? 'bg-indigo-600 text-white shadow-2xs ring-2 ring-indigo-200'
                               : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50'
                           }`}
                         >
