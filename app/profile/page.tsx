@@ -14,6 +14,9 @@ import { fetchUserBookings, cancelBookingInquiry, BookingInquiryResponse } from 
 import { fetchTenantLeases, type LeaseAgreement } from '@/lib/leaseApi';
 import { confirmAction } from '@/lib/confirmDialog';
 import { showToast } from '@/components/Toast';
+import NotificationBell from '@/components/NotificationBell';
+import InquiryChatDrawer from '@/components/InquiryChatDrawer';
+import { OPEN_INQUIRY_CHAT_EVENT } from '@/lib/communicationApi';
 import {
   User,
   Mail,
@@ -44,7 +47,8 @@ import {
   Calendar,
   FileText,
   XCircle,
-  Trash2
+  Trash2,
+  MessageSquare
 } from 'lucide-react';
 import RoleGuard from '@/components/RoleGuard';
 
@@ -73,6 +77,7 @@ function ProfileInner() {
   const [bookings, setBookings] = useState<BookingInquiryResponse[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [cancellingBookingId, setCancellingBookingId] = useState<number | null>(null);
+  const [chatInquiry, setChatInquiry] = useState<{ id: number; title: string; subtitle: string } | null>(null);
 
   // Lease state for Tenant
   const [leases, setLeases] = useState<LeaseAgreement[]>([]);
@@ -110,6 +115,26 @@ function ProfileInner() {
       loadLeases();
     }
   }, [activeTab]);
+
+  // Notification bell can request an inquiry chat while this page is already open.
+  useEffect(() => {
+    const handleOpenChat = (event: Event) => {
+      const id = Number((event as CustomEvent<{ inquiryId?: number }>).detail?.inquiryId);
+      if (!Number.isFinite(id) || id <= 0) return;
+
+      const booking = bookings.find((item) => item.id === id);
+      setActiveTab('bookings');
+      setChatInquiry({
+        id,
+        title: `Chat with ${booking?.property?.landlord || booking?.propertyName || 'Landlord'}`,
+        subtitle: booking
+          ? `${booking.property?.name || booking.propertyName || 'Property'} · Inquiry #${id}`
+          : `Inquiry #${id}`,
+      });
+    };
+    window.addEventListener(OPEN_INQUIRY_CHAT_EVENT, handleOpenChat);
+    return () => window.removeEventListener(OPEN_INQUIRY_CHAT_EVENT, handleOpenChat);
+  }, [bookings]);
 
   const handleCancelBooking = async (bookingId: number) => {
     const confirmed = await confirmAction({
@@ -379,6 +404,19 @@ function ProfileInner() {
           </div>
 
           <div className="flex items-center gap-3">
+            <NotificationBell />
+
+            {!isLandlord && (
+              <Link
+                href="/my-bookings"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 transition cursor-pointer"
+                title="My Bookings & Inquiries"
+              >
+                <CalendarCheck className="w-3.5 h-3.5" />
+                <span>My Bookings</span>
+              </Link>
+            )}
+
             <Link
               href={portalPath}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer"
@@ -914,6 +952,19 @@ function ProfileInner() {
                       </div>
 
                       <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setChatInquiry({
+                            id: b.id,
+                            title: `Chat about ${propertyName}`,
+                            subtitle: `Inquiry #${b.id} · ${b.status}`,
+                          })}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Open Chat</span>
+                        </button>
+
                         {b.property?.id && (
                           <Link
                             href={`/properties/${b.property.id}`}
@@ -1319,6 +1370,16 @@ function ProfileInner() {
         )}
 
       </main>
+
+      {chatInquiry && (
+        <InquiryChatDrawer
+          inquiryId={chatInquiry.id}
+          open={Boolean(chatInquiry)}
+          onClose={() => setChatInquiry(null)}
+          title={chatInquiry.title}
+          subtitle={chatInquiry.subtitle}
+        />
+      )}
     </div>
   );
 }

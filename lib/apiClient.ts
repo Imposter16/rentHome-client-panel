@@ -145,6 +145,13 @@ async function request<T>(
 
     throw new Error('Empty response from server');
   } catch (err: any) {
+    if (err instanceof TypeError) {
+      const friendly =
+        `Cannot reach the server at ${API_BASE_URL}. Check that the backend is running, ` +
+        'and open this site via localhost (not 127.0.0.1 or a LAN IP).';
+      console.error(`[API Error] ${method} ${url}:`, err.message);
+      throw new Error(friendly);
+    }
     console.error(`[API Error] ${method} ${url}:`, err.message);
     throw err;
   }

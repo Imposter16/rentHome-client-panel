@@ -22,6 +22,9 @@ export interface ImageUploaderProps {
   themeColor?: 'indigo' | 'teal';
 }
 
+export const MAX_IMAGE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per photo
+export const MAX_IMAGE_TOTAL_BYTES = 60 * 1024 * 1024; // 60 MB per listing
+
 /**
  * Utility helper to convert server image URLs into ImageItem objects
  */
@@ -72,15 +75,29 @@ export default function ImageUploader({
   const handleFiles = (files: FileList | File[]) => {
     setLocalError(null);
     const validImageFiles: File[] = [];
+    const warnings: string[] = [];
+    let runningTotal = images.reduce((sum, item) => sum + (item.file?.size || 0), 0);
 
     Array.from(files).forEach((file) => {
-      if (file.type.startsWith('image/')) {
-        validImageFiles.push(file);
+      if (!file.type.startsWith('image/')) return;
+
+      if (file.size > MAX_IMAGE_FILE_BYTES) {
+        warnings.push(`"${file.name}" is larger than 10 MB and was skipped.`);
+        return;
       }
+      if (runningTotal + file.size > MAX_IMAGE_TOTAL_BYTES) {
+        warnings.push(`"${file.name}" would exceed the 60 MB total upload limit and was skipped.`);
+        return;
+      }
+
+      runningTotal += file.size;
+      validImageFiles.push(file);
     });
 
     if (validImageFiles.length === 0) {
-      setLocalError('Please select valid image files (PNG, JPG, WEBP).');
+      setLocalError(
+        warnings.join(' ') || 'Please select valid image files (PNG, JPG, WEBP) under 10 MB each.'
+      );
       return;
     }
 
@@ -94,7 +111,7 @@ export default function ImageUploader({
     let filesToAdd = validImageFiles;
 
     if (validImageFiles.length > availableSlots) {
-      setLocalError(`Maximum ${max} photos allowed. Only ${availableSlots} photo(s) could be added.`);
+      warnings.push(`Maximum ${max} photos allowed. Only ${availableSlots} photo(s) could be added.`);
       filesToAdd = validImageFiles.slice(0, availableSlots);
     }
 
@@ -109,6 +126,7 @@ export default function ImageUploader({
       };
     });
 
+    if (warnings.length > 0) setLocalError(warnings.join(' '));
     onChange([...images, ...newItems]);
   };
 
@@ -201,7 +219,7 @@ export default function ImageUploader({
             {label} <span className="text-rose-500">*</span>
           </label>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            {helperText || `Upload between ${min} and ${max} high-quality images. First photo serves as the listing cover.`}
+            {helperText || `Upload between ${min} and ${max} high-quality images (max 10 MB each, 60 MB total). First photo serves as the listing cover.`}
           </p>
         </div>
 

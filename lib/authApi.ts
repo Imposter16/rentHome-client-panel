@@ -14,6 +14,14 @@ export interface RegisterPayload {
   userType: 'TENANT' | 'LANDLORD';
 }
 
+export interface RegistrationOtpResponse {
+  email: string;
+  mobileNumber: string;
+  expiresInSeconds: number;
+  emailOtpSent: boolean;
+  mobileOtpSent: boolean;
+}
+
 /**
  * Authenticates user via email/mobile + password
  * POST /api/app/auth/login
@@ -34,10 +42,10 @@ export async function loginUser(identifier: string, password: string): Promise<A
 }
 
 /**
- * Onboards a new user (Tenant or Landlord)
+ * Registration step 1: request OTPs. No user is created until verification.
  * POST /api/app/auth/register
  */
-export async function registerUser(payload: RegisterPayload): Promise<UserProfile> {
+export async function registerUser(payload: RegisterPayload): Promise<RegistrationOtpResponse> {
   const formData = new FormData();
   formData.append('fullName', payload.fullName.trim());
   formData.append('email', payload.email.trim());
@@ -45,7 +53,35 @@ export async function registerUser(payload: RegisterPayload): Promise<UserProfil
   formData.append('password', payload.password);
   formData.append('userType', payload.userType);
 
-  return apiClient.post<UserProfile>('/app/auth/register', formData, true);
+  return apiClient.post<RegistrationOtpResponse>('/app/auth/register', formData, true);
+}
+
+/**
+ * Registration step 2: verify BOTH email and mobile OTPs to create the account.
+ * POST /api/app/auth/register/verify
+ */
+export async function verifyRegistrationOtp(
+  email: string,
+  emailOtp: string,
+  mobileOtp: string
+): Promise<UserProfile> {
+  const formData = new FormData();
+  formData.append('email', email.trim());
+  formData.append('emailOtp', emailOtp.trim());
+  formData.append('mobileOtp', mobileOtp.trim());
+
+  return apiClient.post<UserProfile>('/app/auth/register/verify', formData, true);
+}
+
+/**
+ * Resend fresh email + mobile OTPs for a pending registration.
+ * POST /api/app/auth/register/resend-otp
+ */
+export async function resendRegistrationOtp(email: string): Promise<RegistrationOtpResponse> {
+  const formData = new FormData();
+  formData.append('email', email.trim());
+
+  return apiClient.post<RegistrationOtpResponse>('/app/auth/register/resend-otp', formData, true);
 }
 
 export function getCurrentUser(): UserProfile | null {

@@ -26,11 +26,20 @@ import {
   Calendar,
   Trash2,
   Crosshair,
-  Navigation
+  Navigation,
+  MessageSquare
 } from 'lucide-react';
 import RoleGuard from '@/components/RoleGuard';
-import ImageUploader, { ImageItem, parseImageUrlsToItems } from '@/components/ImageUploader';
+import ImageUploader, {
+  ImageItem,
+  MAX_IMAGE_FILE_BYTES,
+  MAX_IMAGE_TOTAL_BYTES,
+  parseImageUrlsToItems
+} from '@/components/ImageUploader';
 import { showToast, toast } from '@/components/Toast';
+import NotificationBell from '@/components/NotificationBell';
+import InquiryChatDrawer from '@/components/InquiryChatDrawer';
+import { OPEN_INQUIRY_CHAT_EVENT } from '@/lib/communicationApi';
 import { confirmAction } from '@/lib/confirmDialog';
 import {
   fetchLandlordLeases,
@@ -135,6 +144,7 @@ function LandlordDashboardInner() {
   const [form, setForm] = useState<PropertyFormState>(initialFormState);
   const [locatingAddress, setLocatingAddress] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [chatInquiry, setChatInquiry] = useState<{ id: number; title: string; subtitle: string } | null>(null);
 
   useEffect(() => {
     setUser(getCurrentUser());
@@ -147,6 +157,31 @@ function LandlordDashboardInner() {
     };
     window.addEventListener('renthome_user_updated', handleUserUpdate);
     return () => window.removeEventListener('renthome_user_updated', handleUserUpdate);
+  }, []);
+
+  // Deep link and in-place notification clicks open the inquiry chat drawer.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const deepLinkId = Number(params.get('chatInquiryId'));
+    if (Number.isFinite(deepLinkId) && deepLinkId > 0) {
+      setChatInquiry({
+        id: deepLinkId,
+        title: 'Landlord Inquiry Chat',
+        subtitle: `Inquiry #${deepLinkId}`,
+      });
+    }
+
+    const handleOpenChat = (event: Event) => {
+      const id = Number((event as CustomEvent<{ inquiryId?: number }>).detail?.inquiryId);
+      if (!Number.isFinite(id) || id <= 0) return;
+      setChatInquiry({
+        id,
+        title: 'Landlord Inquiry Chat',
+        subtitle: `Inquiry #${id}`,
+      });
+    };
+    window.addEventListener(OPEN_INQUIRY_CHAT_EVENT, handleOpenChat);
+    return () => window.removeEventListener(OPEN_INQUIRY_CHAT_EVENT, handleOpenChat);
   }, []);
 
   const loadData = async () => {
@@ -274,6 +309,19 @@ function LandlordDashboardInner() {
   const handleSaveProperty = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    // Guard against oversized uploads before calling the API (backend limit: 10 MB/file, 60 MB/request)
+    const newFiles = images.map((img) => img.file).filter((file): file is File => Boolean(file));
+    const oversizedFile = newFiles.find((file) => file.size > MAX_IMAGE_FILE_BYTES);
+    if (oversizedFile) {
+      setFormError(`"${oversizedFile.name}" is larger than 10 MB. Please compress it or choose a smaller photo.`);
+      return;
+    }
+    const totalBytes = newFiles.reduce((sum, file) => sum + file.size, 0);
+    if (totalBytes > MAX_IMAGE_TOTAL_BYTES) {
+      setFormError('Selected photos exceed the 60 MB total limit. Please remove or compress some photos.');
+      return;
+    }
 
     // Business rule: Minimum 3 photos, Maximum 10 photos
     if (images.length < 3) {
@@ -587,6 +635,8 @@ function LandlordDashboardInner() {
           </div>
 
           <div className="flex items-center gap-3">
+            <NotificationBell />
+
             <Link
               href="/profile"
               className="flex items-center gap-2.5 p-1.5 sm:px-3 sm:py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-indigo-300 transition-all cursor-pointer group shadow-2xs"
@@ -984,6 +1034,19 @@ function LandlordDashboardInner() {
 
                     {/* Action Buttons */}
                     <div className="flex flex-wrap lg:flex-col items-end gap-1.5 shrink-0 self-end lg:self-center">
+                      <button
+                        type="button"
+                        onClick={() => setChatInquiry({
+                          id: inquiry.id,
+                          title: `Chat with ${applicantName}`,
+                          subtitle: `${propertyName} · Inquiry #${inquiry.id}`,
+                        })}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Open Chat</span>
+                      </button>
+
                       {(inquiry.status === 'APPROVED' || inquiry.status === 'SUBMITTED') && (
                         <button
                           type="button"
@@ -1644,6 +1707,16 @@ function LandlordDashboardInner() {
           </div>
         )}
       </main>
+
+      {chatInquiry && (
+        <InquiryChatDrawer
+          inquiryId={chatInquiry.id}
+          open={Boolean(chatInquiry)}
+          onClose={() => setChatInquiry(null)}
+          title={chatInquiry.title}
+          subtitle={chatInquiry.subtitle}
+        />
+      )}
     </div>
   );
 }

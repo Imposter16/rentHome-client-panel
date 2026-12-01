@@ -8,15 +8,21 @@ import {
   submitBookingInquiry, 
   fetchUserProfile, 
   fetchPropertyReviews,
+  fetchUserBookings,
   submitPropertyReview,
-  PropertyDetails, 
+  PropertyDetails,
   UserProfile,
   PropertyRatingSummary,
-  PropertyReview
+  PropertyReview,
+  BookingInquiryResponse
 } from '@/lib/tenantApi';
 import { getCurrentUser, logout } from '@/lib/authApi';
 import { confirmAction } from '@/lib/confirmDialog';
 import { toast, showToast } from '@/components/Toast';
+import NotificationBell from '@/components/NotificationBell';
+import InquiryChatDrawer from '@/components/InquiryChatDrawer';
+import BookingStatusBadge from '@/components/BookingStatusBadge';
+import { isOpenInquiryStatus } from '@/lib/bookingStatus';
 import {
   ArrowLeft,
   Share2,
@@ -28,6 +34,7 @@ import {
   Bath,
   Maximize2,
   Calendar,
+  CalendarCheck,
   CheckCircle2,
   Clock,
   Sparkles,
@@ -131,6 +138,8 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
 
   // Current authenticated user & role detection
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const [tenantInquiries, setTenantInquiries] = useState<BookingInquiryResponse[]>([]);
+  const [chatInquiry, setChatInquiry] = useState<{ id: number; title: string; subtitle: string } | null>(null);
 
   useEffect(() => {
     setCurrentUser(getCurrentUser());
@@ -141,8 +150,28 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
     return () => window.removeEventListener('renthome_user_updated', handleUserUpdate);
   }, []);
 
+  useEffect(() => {
+    if (currentUser?.userType !== 'TENANT' || !propertyId) return;
+    let cancelled = false;
+    fetchUserBookings()
+      .then((data) => {
+        if (!cancelled) setTenantInquiries(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setTenantInquiries([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.userType, propertyId]);
+
   const isLandlord = currentUser?.userType === 'LANDLORD';
   const isOwnerOrLandlord = isLandlord || (currentUser?.email && property?.ownerEmail && currentUser.email.toLowerCase() === property.ownerEmail.toLowerCase());
+  const activeInquiry = currentUser?.userType === 'TENANT'
+    ? tenantInquiries.find((booking) =>
+        String(booking.property?.id ?? '') === String(propertyId) && isOpenInquiryStatus(booking.status)
+      ) || null
+    : null;
   const backDestination = isLandlord ? '/landlord/dashboard' : '/properties';
   const backLabel = isLandlord ? 'Back to Landlord Dashboard' : 'Back to Property Discovery';
 
@@ -426,6 +455,8 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell />
+
             <button
               onClick={handleShare}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
@@ -445,6 +476,17 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
             >
               <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
             </button>
+
+            {currentUser?.userType === 'TENANT' && (
+              <Link
+                href="/my-bookings"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition-colors cursor-pointer"
+                title="My Bookings & Inquiries"
+              >
+                <CalendarCheck className="w-3.5 h-3.5" />
+                My Bookings
+              </Link>
+            )}
 
             <Link
               href="/profile"
@@ -978,6 +1020,43 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
                   </div>
                 </div>
 
+                {activeInquiry && (
+                  <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-indigo-900">You already applied here</p>
+                        <p className="text-[11px] text-indigo-700 mt-0.5">
+                          Track the landlord&apos;s reply or continue the conversation directly.
+                        </p>
+                      </div>
+                      <BookingStatusBadge status={activeInquiry.status} showMessage />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setChatInquiry({
+                            id: activeInquiry.id,
+                            title: `Chat with ${activeInquiry.property?.landlord || 'Landlord'}`,
+                            subtitle: `${activeInquiry.property?.name || 'Property'} · Inquiry #${activeInquiry.id}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Chat with Landlord
+                      </button>
+                      <Link
+                        href="/my-bookings"
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-50 transition cursor-pointer"
+                      >
+                        <CalendarCheck className="w-3.5 h-3.5" />
+                        View all my bookings
+                      </Link>
+                    </div>
+                  </div>
+                )}
+
                 {/* Action Buttons */}
                 <div className="space-y-2.5 pt-2">
                   {property.status && property.status !== 'APPROVED' ? (
@@ -989,9 +1068,12 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
                       <button
                         type="button"
                         onClick={handleOpenApplicationModal}
-                        className="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        disabled={Boolean(activeInquiry)}
+                        className="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <span>Submit Rental Application Now</span>
+                        <span>
+                          {activeInquiry ? 'Application Already Submitted' : 'Submit Rental Application Now'}
+                        </span>
                         <Send className="w-4 h-4" />
                       </button>
 
@@ -1367,6 +1449,16 @@ function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
             )}
           </div>
         </div>
+      )}
+
+      {chatInquiry && (
+        <InquiryChatDrawer
+          inquiryId={chatInquiry.id}
+          open={Boolean(chatInquiry)}
+          onClose={() => setChatInquiry(null)}
+          title={chatInquiry.title}
+          subtitle={chatInquiry.subtitle}
+        />
       )}
     </div>
   );

@@ -7,8 +7,10 @@ import { fetchProperties, PropertyDetails } from '@/lib/tenantApi';
 import { getCurrentUser, logout } from '@/lib/authApi';
 import { confirmAction } from '@/lib/confirmDialog';
 import { showToast } from '@/components/Toast';
+import NotificationBell from '@/components/NotificationBell';
 import {
   Building2,
+  CalendarCheck,
   Search,
   MapPin,
   Bed,
@@ -153,8 +155,20 @@ export default function PropertiesDiscoveryPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <NotificationBell />
             {user ? (
               <div className="flex items-center gap-2">
+                {user.userType === 'TENANT' && (
+                  <Link
+                    href="/my-bookings"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition cursor-pointer"
+                    title="My Bookings & Inquiries"
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5" />
+                    My Bookings
+                  </Link>
+                )}
+
                 <Link
                   href="/profile"
                   className="flex items-center gap-2.5 p-1.5 pr-3 rounded-full hover:bg-slate-100 border border-slate-200/80 transition cursor-pointer"
